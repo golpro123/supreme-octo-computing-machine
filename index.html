@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Для тебя</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden}
+canvas{display:block;width:100%;height:100%;object-fit:contain}
+</style>
+</head>
+<body>
+<canvas id="c" width="720" height="1560"></canvas>
+<script>
+// Свои надписи меняй здесь
+const WORD = "красотка•";
+const TITLE = "для тебя, красотка:";
+const FINAL = "ты очень красивая";
+
+const tg = window.Telegram && Telegram.WebApp;
+if (tg) { try { tg.ready(); tg.expand(); tg.setHeaderColor("#000000"); tg.setBackgroundColor("#000000"); } catch (e) {} }
+
+const W = 720, H = 1560, CW = 9, CH = 12, COLS = W / CW, ROWS = H / CH;
+const make = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
+const g = document.getElementById("c").getContext("2d");
+const mask = make(COLS, ROWS), m = mask.getContext("2d", { willReadFrequently: true });
+const layer = make(W, H), l = layer.getContext("2d");
+const glow = make(W / 8, H / 8), gl = glow.getContext("2d");
+const ease = x => { x = Math.min(Math.max(x, 0), 1); return x * x * (3 - 2 * x); };
+
+const STOPS = [[0,70,0,35],[.3,175,8,80],[.65,255,45,135],[1,255,238,244]];
+function color(v) {
+  for (let i = 1; i < 4; i++) {
+    const a = STOPS[i - 1], b = STOPS[i];
+    if (v <= b[0]) {
+      const k = (v - a[0]) / (b[0] - a[0]);
+      return "rgb(" + [1,2,3].map(j => a[j] + (b[j] - a[j]) * k | 0) + ")";
+    }
+  }
+  return "#ffeef4";
+}
+const LV = 24;
+const atlas = [...WORD].map(ch => Array.from({ length: LV }, (_, i) => {
+  const c = make(12, 16), x = c.getContext("2d");
+  x.font = "bold 14px Menlo, monospace"; x.textBaseline = "top";
+  x.fillStyle = color(i / (LV - 1)); x.fillText(ch, 0, 0);
+  return c;
+}));
+const put = (p, x, y) => l.drawImage(atlas[p.c][Math.min(LV - 1, p.v * (LV - 1) | 0)], x, y);
+
+const LAYERS = [[5,335],[5,268],[4,204],[3,146],[3,96],[3,52]];
+const gray = v => `rgb(${v|0},${v|0},${v|0})`;
+function rose(t) {
+  m.setTransform(1,0,0,1,0,0); m.fillStyle = "#000"; m.fillRect(0, 0, COLS, ROWS);
+  m.setTransform(1 / CW, 0, 0, 1 / CH, 0, 0); m.lineJoin = "round";
+  LAYERS.forEach(([k, R0], n) => {
+    const R = R0 * (.2 + .8 * ease((t - n * .15) / 3.6)), cy = 650 - n * 9;
+    for (let j = 0; j < k; j++) {
+      const phi = 2 * Math.PI * j / k + n * .67 + t * (.3 + n * .025);
+      const light = .72 + .28 * Math.cos(phi + 2.3);
+      const arc = sc => Array.from({ length: 25 }, (_, i) => {
+        const q = i / 12 - 1;
+        const r = R * sc * (.74 + .26 * Math.sqrt(Math.max(0, Math.cos(q * Math.PI / 2))) + .025 * Math.cos(q * 9));
+        const th = phi + q * Math.PI / k * 1.15 * (.4 + .6 * sc);
+        return [360 + r * Math.cos(th), cy + r * Math.sin(th) * .84];
+      });
+      const path = (pts, closed) => {
+        m.beginPath();
+        m.moveTo(...(closed ? [360, cy] : pts[0]));
+        pts.forEach(p => m.lineTo(...p));
+        if (closed) m.closePath();
+      };
+      const edge = arc(1);
+      path(edge, true); m.strokeStyle = "#000"; m.lineWidth = 22; m.stroke();
+      m.fillStyle = gray(78 * light); m.fill();
+      for (const [sc, v] of [[.72,52],[.45,34]]) { path(arc(sc), true); m.fillStyle = gray(v * light); m.fill(); }
+      path(edge, false); m.strokeStyle = gray(160 + 95 * light ** 3); m.lineWidth = 14; m.stroke();
+    }
+  });
+  const d = m.getImageData(0, 0, COLS, ROWS).data, cells = [];
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
+    const v = d[(y * COLS + x) * 4];
+    if (v > 14) cells.push({ x: x * CW, y: y * CH, v: v / 255, c: (x + y * 3) % atlas.length });
+  }
+  return cells;
+}
+
+const CODE = `WORD = "${WORD.replace("•", "")}"
+TITLE = "для тебя"
+
+def petal(layer, i, bloom):
+    angle = 2 * pi * i / count
+    tilt = mix(0.08, 1.0, ease(bloom))
+    return rotate(shape(tilt), angle)
+
+def shade(normal, light):
+    soft = max(0, dot(normal, light))
+    return 0.15 + 0.8 * soft
+
+def render(screen, t):
+    bloom = ease(t / 4)
+    for layer in range(6):
+        for u, v in grid(70, 70):
+            p = petal(layer, u, bloom)
+            x, y = project(p, yaw=t * 0.4)
+            screen.put(x, y, next(WORD))
+
+def main():
+    screen = Screen(title=TITLE)
+    while screen.open:
+        smile(screen)`.split("\n");
+
+function panel(t) {
+  g.fillStyle = "#0f1016"; g.strokeStyle = "#282a34"; g.lineWidth = 1;
+  g.beginPath(); g.roundRect ? g.roundRect(24, 1110, 672, 370, 22) : g.rect(24, 1110, 672, 370); g.fill(); g.stroke();
+  ["#ff5f57","#febc2e","#28c840"].forEach((c, i) => { g.fillStyle = c; g.beginPath(); g.arc(56 + i * 26, 1142, 8, 0, 7); g.fill(); });
+  g.font = "18px Menlo, monospace"; g.fillStyle = "#828696"; g.fillText("bloom.py — main()", 140, 1132);
+  const first = t / 15 * (CODE.length - 9) | 0;
+  for (let j = 0; j < 10 && first + j < CODE.length; j++) {
+    const y = 1180 + j * 29;
+    g.fillStyle = "#4b4e5c"; g.fillText(String(first + j + 1).padStart(2), 48, y);
+    let x = 92;
+    for (const tok of CODE[first + j].match(/"[^"]*"|\d+\.?\d*|\w+|\s+|./g) || []) {
+      g.fillStyle = tok[0] === '"' ? "#96d782" : /^(def|for|in|while|return)$/.test(tok) ? "#ff6eaa"
+        : /^\d/.test(tok) ? "#f5a55a" : /^(petal|shade|render|main|ease|project)$/.test(tok) ? "#6eafff" : "#c8ccd7";
+      g.fillText(tok, x, y); x += g.measureText(tok).width;
+    }
+  }
+}
+
+let parts = null, last = 0;
+const start = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (now - last < 32) return;
+  last = now;
+  const t = (Math.max(0, now - start) / 1000) % 15;
+  l.clearRect(0, 0, W, H);
+  if (t < 10.6) {
+    parts = null;
+    rose(t).forEach(p => put(p, p.x, p.y));
+  } else if (t < 13.4) {
+    parts = parts || rose(10.6).map(p => ({ ...p, vx: (Math.random() - .5) * 150, vy: (Math.random() - .5) * 140 - 35 }));
+    const s = t - 10.6, k = s * (1 + s);
+    l.globalAlpha = Math.max(0, 1 - s / 2.6);
+    parts.forEach(p => put(p, p.x + p.vx * k, p.y + p.vy * k));
+    l.globalAlpha = 1;
+  }
+  g.fillStyle = "#000"; g.fillRect(0, 0, W, H);
+  g.drawImage(layer, 0, 0);
+  gl.clearRect(0, 0, W / 8, H / 8); gl.drawImage(layer, 0, 0, W / 8, H / 8);
+  g.globalCompositeOperation = "lighter"; g.globalAlpha = .45;
+  g.drawImage(glow, 0, 0, W, H);
+  g.globalCompositeOperation = "source-over"; g.globalAlpha = 1;
+
+  g.textBaseline = "top"; g.textAlign = "left"; g.font = "34px Menlo, monospace"; g.fillStyle = "#e1d7de";
+  g.fillText(TITLE.slice(0, t * 12 | 0) + (Math.floor(t * 2) % 2 ? "" : "|"), 360 - g.measureText(TITLE).width / 2, 180);
+  if (t > 11.6) {
+    g.globalAlpha = ease(t - 11.6) * (1 - ease((t - 14.3) / .7));
+    g.textAlign = "center"; g.fillStyle = "#ff6eaa";
+    g.fillText(FINAL, 360, 590); g.fillText("♥", 360, 660);
+    g.textAlign = "left"; g.globalAlpha = 1;
+  }
+  panel(t);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
